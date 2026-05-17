@@ -2,59 +2,53 @@
 #define ED_EEPROM_H
 
 #include "ed_i2c.h"
-#include "driver/i2c_master.h"
+#include <cstddef>
 
-/* ------------------------------------------------------------------ */
-/*  Chip model selection                                               */
-/* ------------------------------------------------------------------ */
 enum class EEPModel {
-    AT24C16,    //   2 KB, single‑byte addr, 16‑byte page
-    AT24C32,    //   4 KB, two‑byte addr, 32‑byte page
-    AT24C64,    //   8 KB, two‑byte addr, 32‑byte page
-    AT24C128,   //  16 KB, two‑byte addr, 64‑byte page
-    AT24C256,   //  32 KB, two‑byte addr, 64‑byte page
-    AT24C512    //  64 KB, two‑byte addr, 128‑byte page
+    AT24C16,   // 2 KB, single‑byte addr, 16‑byte page
+    AT24C32,   // 4 KB, two‑byte addr, 32‑byte page
+    AT24C64,   // 8 KB, two‑byte addr, 32‑byte page
+    AT24C128,  // 16 KB, two‑byte addr, 64‑byte page
+    AT24C256,  // 32 KB, two‑byte addr, 64‑byte page
+    AT24C512   // 64 KB, two‑byte addr, 128‑byte page
 };
 
 class EEPROM {
 public:
     /**
-     * @param bus        Initialised I²C bus object (from ED_SYS)
-     * @param model      Exact chip model – determines capacity, page size, addressing
-     * @param i2c_addr   7‑bit I²C address. For AT24C32‑512 this is set by the A0‑A2
-     *                   pins (default 0x50). For AT24C16 this parameter is ignored
-     *                   and the address is forced to 0x50.
+     * @param bus        I2C bus (must outlive this object)
+     * @param model      Exact chip model
+     * @param i2c_addr   Base I2C address (0x50 by default). For AT24C16 this is
+     *                   the base address; the actual address used is
+     *                   i2c_addr | ((mem_addr >> 8) & 0x07).
      */
-    EEPROM(const I2CBus& bus, EEPModel model, uint8_t i2c_addr = 0x50);
-    ~EEPROM();
+    EEPROM(I2CBus &bus, EEPModel model, uint8_t i2c_addr = 0x50);
+    ~EEPROM() = default;
 
     EEPROM(const EEPROM&) = delete;
     EEPROM& operator=(const EEPROM&) = delete;
 
-    /** Read a block of bytes from the EEPROM */
+    // Read a block of bytes
     esp_err_t read(uint16_t mem_addr, uint8_t *data, size_t len) const;
 
-    /** Write a block of bytes, automatically handling page boundaries */
+    // Write a block (handles page boundaries automatically)
     esp_err_t write(uint16_t mem_addr, const uint8_t *data, size_t len) const;
 
-    /** Total capacity in bytes */
     size_t capacity() const { return m_capacity; }
 
 private:
-    // We hold up to 8 device handles (AT24C16 uses 8, others use 1)
-    i2c_master_dev_handle_t m_dev_handles[8] = { nullptr };
-    uint8_t m_num_handles = 1;        // 1 for normal chips, 8 for AT24C16
-
+    I2CBus &m_bus;
     EEPModel m_model;
-    size_t m_capacity;               // bytes
-    size_t m_pageSize;               // bytes
-    bool   m_singleByteAddr;         // true only for AT24C16
+    uint8_t m_base_addr;        // I2C base address (0x50 for most)
+    size_t m_capacity;
+    size_t m_page_size;
+    bool m_single_byte_addr;    // true for AT24C16
 
-    // Return the correct device handle for a given memory address
-    i2c_master_dev_handle_t dev_handle_for_addr(uint16_t addr) const;
+    // Compute the actual I2C address for a given memory address (handles AT24C16)
+    uint8_t get_i2c_addr(uint16_t mem_addr) const;
 
-    // Low‑level page write (already handles address + data correctly)
-    esp_err_t write_page(uint16_t addr, const uint8_t *data, size_t len) const;
+    // Write a single page (no boundary crossing)
+    esp_err_t write_page(uint16_t mem_addr, const uint8_t *data, size_t len) const;
 };
 
-#endif
+#endif // ED_EEPROM_H
